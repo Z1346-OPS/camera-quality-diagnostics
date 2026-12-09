@@ -8,7 +8,37 @@ import sys
 import numpy as np
 from PIL import Image
 
+from src.rank_retest import main as rank_main
 from tools.evaluate_vizwiz import score
+
+
+def test_half_sharpness_changes_only_candidate_scale(tmp_path):
+    names = [f"{i:02d}.jpg" for i in range(10)]
+    checker = np.indices((16, 16)).sum(axis=0) % 2
+    edge = np.where(np.indices((16, 16))[1] < 8, 60, 180)
+    patterns = [80 + checker * 80, *([edge] * 8), checker * 255]
+    for name, pixels in zip(names, patterns, strict=True):
+        Image.fromarray(pixels.astype("uint8")).save(tmp_path / name, quality=100)
+    manifest = tmp_path / "ids.json"
+    manifest.write_text(json.dumps(names), encoding="utf-8")
+    common = [str(manifest), str(tmp_path)]
+    assert rank_main([*common, str(tmp_path / "old")]) == 0
+    assert rank_main([*common, str(tmp_path / "half"), "--half-sharpness"]) == 0
+    old, half = (json.loads((tmp_path / mode / "rank.json").read_bytes()) for mode in ("old", "half"))
+    assert old["counts"] == half["counts"] and half["counts"]["budget"] == 1
+    assert old["selected"]["baseline"] == half["selected"]["baseline"]
+    for before, after in zip(old["rows"], half["rows"], strict=True):
+        for field in ("id", "sharpness", "dark_ratio_percent", "bright_ratio_percent", "baseline_rank"):
+            assert before[field] == after[field]
+    rows = half["rows"]
+    assert old["rows"][0]["candidate_rank"] > old["rows"][1]["candidate_rank"]
+    assert rows[0]["sharpness_half"] == 0
+    # In the 8x8 edge image two columns have Laplacian magnitude 120.
+    assert rows[1]["sharpness_half"] == 2 * 120**2 / 8
+    assert rows[0]["candidate_reasons"] == ["sharpness_half"]
+    assert rows[0]["candidate_rank"] < rows[1]["candidate_rank"]
+    assert rows[9]["dark_ratio_percent"] == rows[9]["bright_ratio_percent"] == 50.0
+    assert half["selected"]["candidate"] == [names[9]]
 
 
 def test_blind_cli_repeats_and_keeps_bad_input(tmp_path):

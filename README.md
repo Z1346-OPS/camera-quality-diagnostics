@@ -83,9 +83,9 @@ Linux 将解释器替换为 `.venv/bin/python`。
 
 ## 生成画面可辨认性优先复核清单
 
-在项目根使用 `.\.venv\Scripts\python.exe -X utf8 -m src.rank_retest ids.json images new_run`。输入是 UTF-8 JSON 文件名数组和对应 JPEG 目录，输出为新目录。工具按批次给出清晰度基线和加入暗亮像素比例的候选名单，查看预算为输入数的 10% 向下取整。打开 `baseline-priority.csv` 或 `candidate-priority.csv` 查看优先项，`rank.json` 保存每张输入的测量、名次和异常。退出 0 表示全部测量完成，1 表示有输入异常但完整明细已发布，2 表示运行失败。人工打开原图决定是否重拍。
+在项目根使用 `.\.venv\Scripts\python.exe -X utf8 -m src.rank_retest ids.json images new_run --half-sharpness`。输入为 UTF-8 JSON 文件名数组和对应 JPEG 目录，输出写到新目录。打开 `candidate-priority.csv` 查看优先项。排序采用半尺寸清晰度和原图暗亮像素比例，查看预算为输入数的 10% 向下取整。CSV 分列给出原尺寸和半尺寸清晰度，`baseline-priority.csv` 供对照原尺寸单指标基线，`rank.json` 保留每张输入的测量、名次和异常。退出 0 表示全部测量完成，1 表示有输入异常但完整明细已发布，2 表示运行失败。人工查看原图决定是否重拍。
 
-首轮正式验证后，优先使用 `candidate-priority.csv`。在 VizWiz 的 7,750 张验证图中，同样查看 775 张，加入暗亮比例后找到的高票无法辨认图从 194 张增至 235 张，仍漏掉 230/465 张。未入选的图片不能据此放行。选样、计数、逐样本差异和复跑命令见[文档 40：执行标准与实测结果](docs/stage-40-vizwiz-retest-plan.md)。QR 使用上方的独立回归闸门。
+省略 `--half-sharpness` 可复跑首版三指标规则。在首轮 7,750 张验证图中，该规则找到 235 张高票图。半尺寸规则另用 1,571 张独立图片验收，同看 157 张，高票命中从 45 增至 48，低票多报从 88 降至 86。清单适用于确定人工复核顺序，未入选图仍需按现场要求抽检。详见[首版执行标准](docs/stage-40-vizwiz-retest-plan.md)与[半尺寸配对验收](docs/stage-41-vizwiz-half-sharpness.md)。QR 使用上方的独立回归闸门。
 
 ## 验证边界
 
