@@ -36,7 +36,7 @@ def _event(kind, first, last, **details):
 
 def _duration_events(rows, field, minimum, kind, interval, threshold, tol):
     def qualifies(row):
-        return row["status"] == "ok" and row[field] >= minimum
+        return row["status"] == "ok" and row[field] is not None and row[field] >= minimum
 
     for qualifying, run in groupby(rows, qualifies):
         if qualifying:
@@ -102,7 +102,7 @@ def _statistics(rows):
         "status_counts": {status: counts[status] for status in STATUSES},
         "received_fps": (len(ok) - 1) / span if span > 0 else None,
         "ok_interval_s": _percentiles([b["t"] - a["t"] for a, b in pairwise(ok)]),
-        "analysis_ms": _percentiles([row["analysis_ms"] for row in ok]),
+        "analysis_ms": _percentiles([row["analysis_ms"] for row in ok if row["analysis_ms"] is not None]),
         "read_ms": _percentiles([row["read_ms"] for row in rows if row["read_ms"] is not None]),
     }
 
@@ -135,6 +135,8 @@ def analyze(directory, config_path=CONFIG_PATH):
     }
     if session["source"]["kind"] == "replay":
         report["interpretation"] += "本会话为合成回放，所有注入的故障均为合成。"
+    if not session.get("analysis_enabled", True):
+        report["interpretation"] += "本会话没有开启画面分析。"
     payload = json_text(report)
     with (directory / "health_report.json").open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(payload)

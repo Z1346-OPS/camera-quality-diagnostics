@@ -120,7 +120,7 @@ def test_reproducible_replay_and_analysis(tmp_path):
     for directory in (a, b):
         assert health.main(["replay", "failure-stop", str(directory)]) == 0
     for left, right in zip(load_rows(a), load_rows(b), strict=True):
-        for key in ("read_ms", "analysis_ms"):
+        for key in ("read_ms", "analysis_ms", "evidence_ms"):
             del left[key], right[key]
         assert left == right
     # 第二次分析读取完全相同的会话字节，分别写入两个新文件。
@@ -131,10 +131,10 @@ def test_reproducible_replay_and_analysis(tmp_path):
     for directory in (a, duplicate):
         health.analyze(directory)
     assert (a / "health_report.json").read_bytes() == (duplicate / "health_report.json").read_bytes()
-    before = {p.name: p.read_bytes() for p in a.iterdir()}
+    before = {p.relative_to(a).as_posix(): p.read_bytes() for p in sorted(a.rglob("*")) if p.is_file()}
     assert health.main(["replay", "failure-stop", str(a)]) == 2
     assert health.main(["analyze", str(a)]) == 2
-    assert {p.name: p.read_bytes() for p in a.iterdir()} == before
+    assert {p.relative_to(a).as_posix(): p.read_bytes() for p in sorted(a.rglob("*")) if p.is_file()} == before
 
 
 CFG = json.loads(CONFIG_PATH.read_bytes())
@@ -372,3 +372,136 @@ def test_interrupted_measurement_keeps_read_evidence(tmp_path, monkeypatch):
     assert row["status"] == "interrupted" and row["t"] is not None and row["read_ms"] >= 0
     assert all(row[k] is True for k in ("grab_ok", "retrieve_ok", "retrieve_array_nonempty"))
     assert all(row[k] is None for k in health.MEASUREMENTS)
+
+
+def test_internal_error_keeps_flushed_prefix(tmp_path, monkeypatch):
+    directory = tmp_path / "partial"
+    source = ScriptedSource([OK, OK])
+    monkeypatch.setattr(health, "ReplaySource", lambda _: source)
+    write = health._write_row
+
+    def fail_second(stream, row):
+        if row["seq"] == 2:
+            assert [r["seq"] for r in load_rows(directory)] == [1]
+            stream.write(b'{"seq":')
+            raise RuntimeError("injected row failure")
+        write(stream, row)
+
+    monkeypatch.setattr(health, "_write_row", fail_second)
+    assert health.main(["replay", "normal-moving", str(directory)]) == 2
+    session = load_session(directory)
+    assert source.released and session["attempts"] == len(load_rows(directory)) == 1
+    assert session["evidence_written"] == 0 and not (directory / "evidence").exists()
+    assert (session["stop_reason"], session["error_type"], session["error_message"]) == (
+        "internal_error", "RuntimeError", "injected row failure",
+    )
+
+
+def test_no_analysis_replay(tmp_path):
+    active, control = tmp_path / "active", tmp_path / "control"
+    for directory, flags in ((active, ["--no-evidence"]), (control, ["--no-analysis"])):
+        assert health.main(["replay", "read-failure", str(directory), *flags]) == 0
+        assert not (directory / "evidence").exists()
+        assert not (directory / "evidence.jsonl").exists()
+    assert all(r["evidence_ms"] == 0.0 for r in load_rows(active))
+    for row in load_rows(control):
+        assert all(row[k] is None for k in (
+            "mean_luma", "dark_pct", "bright_pct", "identical_to_prev", "analysis_ms", "evidence_ms",
+        ))
+        if row["status"] == "ok":
+            assert (row["width"], row["height"]) == (640, 480)
+    assert load_session(control)["analysis_enabled"] is False
+    full, limited = health.analyze(active), health.analyze(control)
+    assert "没有开启画面分析" in limited["interpretation"]
+    assert limited["events"] == full["events"]
+    assert {e["type"] for e in limited["events"]} == {"read_failure", "delivery_gap"}
+    assert all(v is None for v in limited["statistics"]["analysis_ms"].values())
+
+
+def test_no_analysis_validates_pixels_without_measuring(tmp_path, monkeypatch):
+    source = ScriptedSource([OK, (True, True, np.ones((4, 6)), True)])
+    monkeypatch.setattr(health, "_measure", lambda *_: pytest.fail("unexpected measurement"))
+    directory = tmp_path / "control"
+    health.record(directory, lambda: source, {"kind": "test"}, analysis_enabled=False)
+    assert [r["status"] for r in load_rows(directory)] == ["ok", "invalid_frame"]
+
+
+def evidence_entries(directory):
+    return [json.loads(line) for line in (directory / "evidence.jsonl").read_bytes().splitlines()]
+
+
+def test_evidence_black_groups_and_hashes(tmp_path):
+    directory = tmp_path / "near-black"
+    assert health.main(["replay", "near-black", str(directory)]) == 0
+    entries = evidence_entries(directory)
+    assert [(e["seq"], e["source_seq"], e["role"]) for e in entries] == [
+        (seq, source, role) for seq in (151, 181, 361)
+        for source, role in ((seq - 1, "before"), (seq, "at"))
+    ]
+    for entry in entries:
+        assert entry["type"] == "near_black"
+        assert entry["file"] == f"evidence/{entry['seq']:06d}_near_black_{entry['role']}.png"
+        payload = (directory / entry["file"]).read_bytes()
+        assert hashlib.sha256(payload).hexdigest() == entry["sha256"]
+        assert cv2.imdecode(np.frombuffer(payload, np.uint8), cv2.IMREAD_COLOR).shape == (480, 640, 3)
+    session = load_session(directory)
+    assert session["evidence_written"] == len(entries) and session["evidence_thread_finished"]
+    assert {r["seq"] for r in load_rows(directory) if r["evidence_ms"] > 0} == {151, 181, 361}
+
+
+@pytest.mark.parametrize("cap", [1, 8])
+def test_read_failure_evidence_cap(tmp_path, cap):
+    source = ScriptedSource([OK, FAIL, FAIL, OK])
+    directory = tmp_path / "limited"
+    session = health.record(directory, lambda: source, {"kind": "test"}, clock=lambda: 0,
+                            evidence_cap=cap)
+    # The recovered frame also matches the last good one, triggering a separate stall pair.
+    expected = [(2, "read_failure", "before", 1), (2, "read_failure", "after", 4),
+                (4, "content_stall", "before", 1), (4, "content_stall", "at", 4)]
+    assert [(e["seq"], e["type"], e["role"], e["source_seq"])
+            for e in evidence_entries(directory)] == expected[:cap]
+    assert session["evidence_written"] == min(cap, 4)
+    assert session["evidence_skipped_cap"] == 4 - min(cap, 4)
+    assert session["evidence_dropped"] == session["evidence_errors"] == 0
+
+
+def test_slow_evidence_queue_drops_without_blocking(tmp_path, monkeypatch):
+    from threading import Event
+    from time import perf_counter
+
+    exhausted = Event()
+    save = health._Evidence._save
+
+    class Source(ScriptedSource):
+        def read_detailed(self):
+            step = super().read_detailed()
+            if step is None:
+                exhausted.set()
+            return step
+
+    def slow_save(self, *args):
+        if not exhausted.wait(4):
+            raise RuntimeError("capture blocked waiting for disk")
+        save(self, *args)
+
+    monkeypatch.setattr(health._Evidence, "_save", slow_save)
+    # A one-second step between ok rows triggers stall and gap every time.
+    source = Source([OK] * 12)
+    ticks = iter(range(30))
+    start = perf_counter()
+    session = health.record(tmp_path / "slow", lambda: source, {"kind": "test"},
+                            clock=lambda: next(ticks), evidence_queue_size=1)
+    assert perf_counter() - start < 3
+    assert 1 <= session["evidence_written"] <= 2
+    assert session["evidence_written"] + session["evidence_dropped"] == 44
+    assert session["evidence_errors"] == session["evidence_skipped_cap"] == 0
+    assert session["evidence_thread_finished"] and source.released
+
+
+def test_evidence_write_failure_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv2, "imencode", lambda *_: (False, None))
+    source = ScriptedSource([OK, FAIL, OK])
+    directory = tmp_path / "failed-png"
+    session = health.record(directory, lambda: source, {"kind": "test"}, clock=lambda: 0)
+    assert session["evidence_written"] == 0 and session["evidence_errors"] == 4
+    assert session["evidence_thread_finished"] and session["stop_reason"] == "source_exhausted"
