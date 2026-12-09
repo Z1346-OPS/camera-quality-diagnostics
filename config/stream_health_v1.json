@@ -1,0 +1,10 @@
+{
+  "rule_version": "stream-health-v1",
+  "expected_fps": 30.0,
+  "gap_factor": 3.0,
+  "dark_pct_min": 95.0,
+  "bright_pct_min": 95.0,
+  "exposure_min_duration_s": 1.0,
+  "stall_min_duration_s": 0.4,
+  "time_tolerance_s": 1e-9
+}
