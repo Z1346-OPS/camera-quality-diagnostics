@@ -81,6 +81,12 @@ Linux 将解释器替换为 `.venv/bin/python`。
 
 详见[亮点说明 · 故障注入与可控环境](docs/highlights.md#2-故障注入与可控环境)。同一轮修正中的报告独占发布见[亮点说明 · 证据完整性](docs/highlights.md#3-证据完整性)；PNG 透明色处理等其余修正见开发日志中的[发布修正记录](docs/archive/stage-39-release-review-fixes.md)。撤销这处修复的补丁和失败输出见[测试策略 · F01 回放](docs/testing-strategy.md#f01失败的取帧被计为成功)。
 
+## 生成画面可辨认性优先复核清单
+
+在项目根使用 `.\.venv\Scripts\python.exe -X utf8 -m src.rank_retest ids.json images new_run`。输入是 UTF-8 JSON 文件名数组和对应 JPEG 目录，输出为新目录。工具按批次给出清晰度基线和加入暗亮像素比例的候选名单，查看预算为输入数的 10% 向下取整。打开 `baseline-priority.csv` 或 `candidate-priority.csv` 查看优先项，`rank.json` 保存每张输入的测量、名次和异常。退出 0 表示全部测量完成，1 表示有输入异常但完整明细已发布，2 表示运行失败。人工打开原图决定是否重拍。
+
+首轮正式验证后，优先使用 `candidate-priority.csv`。在 VizWiz 的 7,750 张验证图中，同样查看 775 张，加入暗亮比例后找到的高票无法辨认图从 194 张增至 235 张，仍漏掉 230/465 张。未入选的图片不能据此放行。选样、计数、逐样本差异和复跑命令见[文档 40：执行标准与实测结果](docs/stage-40-vizwiz-retest-plan.md)。QR 使用上方的独立回归闸门。
+
 ## 验证边界
 
 - **合成数据**：结果只描述固定样本；实拍 QR 没有独立答案时，只记录读出或未读出。

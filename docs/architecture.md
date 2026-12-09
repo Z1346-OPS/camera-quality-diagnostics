@@ -7,6 +7,7 @@
 | 链路 | 入口（CLI） | 实现 | 职责 |
 | --- | --- | --- | --- |
 | 本地图片质量 | `src/analyze_image.py` | `metrics.py`、`analysis_config.py` | 读入一张 JPEG/PNG，不改原图字节，输出亮度、曝光比例、清晰度、对比度、颜色均值等测量值 |
+| JPEG 批次复核排序 | `python -m src.rank_retest` | `analyze_image.py`、`metrics.py` | 逐图测量三项信号，输出两份相同预算的优先清单和完整 JSON。独立评测工具 `tools/evaluate_vizwiz.py` 另读人工票数。 |
 | QR 识读 | `src/analyze_label.py` | `label_analysis.py` | 对整图或人工 ROI 解码，可选内部降采样搜索；有独立答案时逐字节核对 |
 | QR 批量评测 | `src/evaluate_labels.py` | `label_evaluation.py` | 按清单批量评测，比较 baseline 与降采样搜索，输出逐样本结果和配对变化 |
 | 冻结期望闸门 | `tools/check_evaluation_expectations.py` | — | 运行真实评测 CLI，把报告与 `data/manifests/evaluation-synthetic-expectations.json` 精确比对 |
@@ -68,7 +69,7 @@ QR 识读与回归
 | 摄像头采集与定时留证；亮度、曝光比例、清晰度、对比度、颜色通道均值；读帧失败事件记录 | 脏污、条纹、噪点、偏色等故障的自动识别 |
 | 按批次保存 CSV/JSON；留证 PNG 与指标重算复核 | 场景阈值标定、标签可读性的合格判定 |
 | 本地 JPEG/PNG 质量分析；QR 解码（整图、人工 ROI、内部降采样搜索） | 手机上传、数据库、服务化 |
-| 按清单批量评测；固定答案逐字节校验；精确冻结期望闸门 | 离线 HTML 报告导出、批量图片质量分析入口、结构化设备与拍摄条件字段 |
+| 按清单批量评测；固定答案逐字节校验；精确冻结期望闸门；JPEG 批次优先复核 | 离线 HTML 报告导出、批量全指标图片质量分析、结构化设备与拍摄条件字段 |
 
 平台边界：
 

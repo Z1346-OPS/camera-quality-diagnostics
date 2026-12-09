@@ -81,6 +81,11 @@ def _provenance(source_names=None) -> dict:
 def load_normalized_image(path: Path) -> tuple[np.ndarray, dict]:
     """Read once, validate, normalize; return uint8 BGR and source metadata."""
     source = Path(path)
+    return normalize_image_bytes(read_image_bytes(source), source)
+
+
+def read_image_bytes(source: Path) -> bytes:
+    """Read a bounded source once, preserving the CLI's input error codes."""
     try:
         with source.open("rb") as stream:
             contents = stream.read(MAX_FILE_BYTES + 1)
@@ -92,6 +97,11 @@ def load_normalized_image(path: Path) -> tuple[np.ndarray, dict]:
         raise AnalysisError("input_read_failed", "无法读取图片文件") from error
     if len(contents) > MAX_FILE_BYTES:
         raise AnalysisError("file_limit_exceeded", f"图片文件超过 {MAX_FILE_BYTES} 字节限制")
+    return contents
+
+
+def normalize_image_bytes(contents: bytes, source: Path) -> tuple[np.ndarray, dict]:
+    """Normalize bytes already bounded by read_image_bytes."""
     try:
         with Image.open(BytesIO(contents)) as image:
             image_format = image.format
