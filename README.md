@@ -81,11 +81,13 @@ Linux 将解释器替换为 `.venv/bin/python`。
 
 详见[亮点说明 · 故障注入与可控环境](docs/highlights.md#2-故障注入与可控环境)。同一轮修正中的报告独占发布见[亮点说明 · 证据完整性](docs/highlights.md#3-证据完整性)；PNG 透明色处理等其余修正见开发日志中的[发布修正记录](docs/archive/stage-39-release-review-fixes.md)。撤销这处修复的补丁和失败输出见[测试策略 · F01 回放](docs/testing-strategy.md#f01失败的取帧被计为成功)。
 
-## 生成画面可辨认性优先复核清单
+## 批量图片优先复核排序
 
-在项目根使用 `.\.venv\Scripts\python.exe -X utf8 -m src.rank_retest ids.json images new_run --half-sharpness`。输入为 UTF-8 JSON 文件名数组和对应 JPEG 目录，输出写到新目录。打开 `candidate-priority.csv` 查看优先项。排序采用半尺寸清晰度和原图暗亮像素比例，查看预算为输入数的 10% 向下取整。CSV 分列给出原尺寸和半尺寸清晰度，`baseline-priority.csv` 供对照原尺寸单指标基线，`rank.json` 保留每张输入的测量、名次和异常。退出 0 表示全部测量完成，1 表示有输入异常但完整明细已发布，2 表示运行失败。人工查看原图决定是否重拍。
+给定一批 JPEG，工具按清晰度、暗像素比例和亮像素比例分别计算批内名次，取每张图最异常的一项排序，输出只占输入数 10% 的优先查看清单，由人工看原图决定是否重拍。它用于安排人工复核的先后顺序，不判定图片是否合格。
 
-省略 `--half-sharpness` 可复跑首版三指标规则。在首轮 7,750 张验证图中，该规则找到 235 张高票图。半尺寸规则另用 1,571 张独立图片验收，同看 157 张，高票命中从 45 增至 48，低票多报从 88 降至 86。清单适用于确定人工复核顺序，未入选图仍需按现场要求抽检。详见[首版执行标准](docs/stage-40-vizwiz-retest-plan.md)与[半尺寸配对验收](docs/stage-41-vizwiz-half-sharpness.md)。QR 使用上方的独立回归闸门。
+在项目根运行 `.\.venv\Scripts\python.exe -X utf8 -m src.rank_retest ids.json images new_run --half-sharpness`。输入为 UTF-8 JSON 文件名数组和对应 JPEG 目录，输出写到新目录。打开 `candidate-priority.csv` 查看优先项；`baseline-priority.csv` 是只按原尺寸清晰度排序的对照；`rank.json` 保留每张输入的测量、名次和异常。退出 0 表示全部测量完成，1 表示有输入异常但完整明细已发布，2 表示运行失败。
+
+效果用公开数据集 VizWiz-QualityIssues 评估：每张图有 5 名标注者投票，本项目把 4–5 人认为“无法辨认”的图记为高票图。验证集 7,750 张中有 465 张高票图。只看 775 张时，随机排序期望找到 46.5 张，只按清晰度排序找到 194 张，加入暗亮像素比例后找到 235 张，约为随机期望的 5 倍。半尺寸清晰度规则在验证集找到 238 张，在 1,571 张独立图片上从 45 张增至 48 张，达到事先固定的采用条件，因此作为默认；但两批中进出名单的高票图分别只有 5 进 2 出和 4 进 1 出，配对符号检验 p≈0.45 和 0.38，不能说明它确实优于首版。省略 `--half-sharpness` 可复跑首版规则。结论只适用于 VizWiz 和 10% 查看预算，未入选图仍需按现场要求抽检。详见[首版执行标准](docs/stage-40-vizwiz-retest-plan.md)与[半尺寸配对验收](docs/stage-41-vizwiz-half-sharpness.md)。
 
 ## 验证边界
 
