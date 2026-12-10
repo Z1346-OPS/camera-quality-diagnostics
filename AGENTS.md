@@ -13,7 +13,7 @@
 目前是练习与流程验证项目，**不是**已标定的工业相机诊断产品。
 
 **已实现**：摄像头采集；亮度/曝光比例/清晰度/对比度等指标；颜色通道均值；
-读帧失败事件记录；按批次保存 CSV/JSON；可选原始帧 PNG 留证与数值复核；
+读帧失败事件记录；逐帧采集稳定性记录与离线检测；按批次保存 CSV/JSON；可选原始帧 PNG 留证与数值复核；
 本地 JPEG/PNG 图片分析；QR 解码（整图 / 人工 ROI / `--try-downscale` 降采样搜索）；
 按清单批量评测（固定答案逐字节校验、失败样本留证、分组泄漏检查）。
 
@@ -38,6 +38,7 @@
 - QR 解码与降采样搜索：`src/analyze_label.py`、`src/label_analysis.py`
 - 批量评测与清单契约：`src/evaluate_labels.py`、`src/label_evaluation.py`
 - 图像质量分析：`src/analyze_image.py`
+- 逐帧采集稳定性记录与离线检测：`src/stream_health.py`、`src/stream_health_sources.py`、`src/stream_health_analysis.py`
 
 改动上述模块时，必须同时更新 `docs/` 与 `README.md`（见「修改流程」第 4 条）。
 

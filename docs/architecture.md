@@ -12,6 +12,9 @@
 | QR 批量评测 | `src/evaluate_labels.py` | `label_evaluation.py` | 按清单批量评测，比较 baseline 与降采样搜索，输出逐样本结果和配对变化 |
 | 冻结期望闸门 | `tools/check_evaluation_expectations.py` | — | 运行真实评测 CLI，把报告与 `data/manifests/evaluation-synthetic-expectations.json` 精确比对 |
 | 定时采集 | `src/run_capture.py` | `capture_task.py`、`frame_evidence.py`、`report.py` | 按时长和间隔采集，保存留证 PNG、质量与颜色 CSV、任务报告 |
+| 逐帧稳定性诊断 | `python -m src.stream_health` 的 `record`、`replay`、`analyze` | `stream_health.py`、`stream_health_sources.py`、`stream_health_analysis.py` | 记录真机或合成读取尝试，在会话目录离线核对读取失败、间隔异常及画面候选 |
+| 分析耗时基准 | `tools/bench_stream_health.py` | 合成数据源与质量指标 | 统计逐帧分析耗时分位数，记录运行环境 |
+| ffmpeg 交叉核对 | `tools/ffmpeg_crosscheck.py` | 合成回放、离线规则与 ffmpeg | 对同一批帧比较近黑、停滞候选区间 |
 | 采集复核 | `src/review_capture.py` | `verify_frame_metrics.py` | 只读复核一个采集任务目录：CSV 配对、PNG 摘要、从 PNG 重算指标 |
 | 质量与 QR 关联 | — | `src/quality_qr_analysis.py` 的 Python 函数 `analyze_quality_and_qr()`（没有命令行入口），使用 `quality_analysis.py` | 把同一张图、同一区域的质量测量与 QR 报告关联，只输出测量事实，不给出质量结论 |
 
@@ -35,6 +38,12 @@ QR 识读与回归
                  ▼
   review_capture ──► 复核 JSON（consistent / inconsistent / not_reviewed）
       读一次 PNG：同一份字节既算 SHA-256，又重算指标，与 CSV 和任务记录比对
+
+逐帧稳定性诊断
+  摄像头 → record ─┐
+  合成场景 → replay ┴→ 新会话目录 → frames.jsonl（逐次读取）+ session.json（时钟、计数、停止原因）
+                       ├→ 触发时异步写证据 PNG，登记 evidence.jsonl（来源序号、SHA-256）
+                       └→ analyze 读取逐帧记录、会话及规则 → health_report.json（统计、候选区间）
 ```
 
 ## 报告字段（要点）
@@ -59,6 +68,8 @@ QR 识读与回归
 | `evaluate_labels.py` | `completed` | — | ① `completed_with_errors`：有样本出现解码错误，报告已写出；② 程序级失败（`EvaluationError`、`OSError`、`MemoryError`），报告未写出 | — |
 | `review_capture.py` | `consistent` | `inconsistent` | `not_reviewed`（任务未完成），或输入无法读取 | — |
 | `run_capture.py` | 任务完成 | — | 参数错误、采集失败或任务未正常完成；失败任务仍会尽力发布 `status: failed` 的报告 | 130：键盘中断 |
+| `stream_health record / replay` | 会话结束，具体原因见 `session.json`（包括达到连续读取失败上限或记录到中断） | — | 参数、打开设备、读取异常、测量或内部错误等 | — |
+| `stream_health analyze` | 已生成报告，无事件 | 已生成报告，有事件 | 输入、输出或运行错误 | — |
 
 **退出码 2 的两种含义靠“是否生成报告 JSON”区分。** 闸门 `tools/check_evaluation_expectations.py` 的 `run_evaluation()` 接受评测 CLI 的退出码 0 和 2，然后检查输出文件：没有生成报告 JSON 就判为评测进程异常并失败；生成了报告，就逐项对照冻结期望。未读出、歧义、答案不匹配都是业务结果，不会被当作程序异常。
 
@@ -66,6 +77,7 @@ QR 识读与回归
 
 | 已实现 | 尚未实现 |
 | --- | --- |
+| 逐帧记录与回放、异步留证、离线检测读取失败和本机收帧间隔异常，以及近黑、过亮、停滞候选 | 诊断入口锁定曝光、基于纹理的遮挡检测、传感器或驱动根因定位 |
 | 摄像头采集与定时留证；亮度、曝光比例、清晰度、对比度、颜色通道均值；读帧失败事件记录 | 脏污、条纹、噪点、偏色等故障的自动识别 |
 | 按批次保存 CSV/JSON；留证 PNG 与指标重算复核 | 场景阈值标定、标签可读性的合格判定 |
 | 本地 JPEG/PNG 质量分析；QR 解码（整图、人工 ROI、内部降采样搜索） | 手机上传、数据库、服务化 |

@@ -1,11 +1,11 @@
 # camera-quality-diagnostics
 
-基于 Python/OpenCV 的**图像质量测量、摄像头采集留证与 QR 自动化回归工具**，用固定样本、独立答案和精确期望闸门验证识读链路的行为与失败边界。
+基于 Python/OpenCV 的**图像质量测量、摄像头采集留证、采集稳定性诊断与 QR 自动化回归工具**，用固定样本、独立答案和精确期望闸门验证识读链路的行为与失败边界。
 
 [![tests](https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/workflows/tests.yml?query=branch%3Amain)
 徽章显示 main 分支的 CI 状态。下表的 CI 结果对应提交 `a9647f5`，见 [CI 运行 #41](https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/runs/44857941368)。
 
-**结果入口：** [有证据的结果](#有证据的结果)（QR 回归：baseline 与内部降采样搜索的配对比较） · [缺陷案例 F01](#缺陷案例-f01失败的取帧被计为成功) · [验证边界](#验证边界) · [逐样本证据](docs/verification/stage1-readme-evidence-2026-11-19.md) · [亮点说明](docs/highlights.md)（oracle、故障注入、证据完整性、如实报告）
+**结果入口：** [有证据的结果](#有证据的结果)（QR 回归：baseline 与内部降采样搜索的配对比较） · [缺陷案例 F01](#缺陷案例-f01失败的取帧被计为成功) · [摄像头稳定性诊断](#摄像头稳定性诊断) · [验证边界](#验证边界) · [逐样本证据](docs/verification/stage1-readme-evidence-2026-11-19.md) · [亮点说明](docs/highlights.md)（oracle、故障注入、证据完整性、如实报告）
 
 ## 可运行示例：无需摄像头
 
@@ -81,6 +81,43 @@ Linux 将解释器替换为 `.venv/bin/python`。
 
 详见[亮点说明 · 故障注入与可控环境](docs/highlights.md#2-故障注入与可控环境)。同一轮修正中的报告独占发布见[亮点说明 · 证据完整性](docs/highlights.md#3-证据完整性)；PNG 透明色处理等其余修正见开发日志中的[发布修正记录](docs/archive/stage-39-release-review-fixes.md)。撤销这处修复的补丁和失败输出见[测试策略 · F01 回放](docs/testing-strategy.md#f01失败的取帧被计为成功)。
 
+## 摄像头稳定性诊断
+
+逐帧记录取帧失败和本机收帧间隔异常，检测持续近黑、过亮与画面停滞候选，保留可复查的序号、时间和证据。使用项目虚拟环境，在仓库根目录运行，每次换一个新会话目录。
+
+Windows / PowerShell，无需摄像头：
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m src.stream_health replay near-black data/reports/health-demo
+.\.venv\Scripts\python.exe -X utf8 -m src.stream_health analyze data/reports/health-demo
+```
+
+Linux / Bash，无需摄像头：
+
+```bash
+.venv/bin/python -X utf8 -m src.stream_health replay near-black data/reports/health-demo
+.venv/bin/python -X utf8 -m src.stream_health analyze data/reports/health-demo
+```
+
+两例均应看到 600 次读取成功，`analyze` 返回 1。报告中只有一个 `near_black` 候选，序号 151–210，持续 2.0 s。
+
+真机示例（Windows，Linux 使用上面的解释器路径）：
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m src.stream_health record --camera 0 --duration 20 data/reports/health-camera
+.\.venv\Scripts\python.exe -X utf8 -m src.stream_health analyze data/reports/health-camera
+```
+
+`frames.jsonl` 逐次记录读取，`session.json` 记录会话和停止原因，触发留证时另有 `evidence/` 下的 PNG 和 `evidence.jsonl` 索引。`analyze` 生成 `health_report.json`。录制或回放正常结束返回 0；分析无事件返回 0、有事件返回 1；运行错误返回 2。
+
+- 9 个合成场景的事件与手算期望一致。[合成回放结果](docs/stage-42-stream-health.md#合成场景-faults-v1-与实测结果)
+- 30 分钟真机记录中，53987 次读取全部成功，有 1 个 101.79 ms 的本机收帧间隔异常。[耐久记录与内存](docs/stage-42-stream-health.md#分析耗时与真机收帧)
+- 开关画面分析各测 180 s，两次均为 30.005 fps，间隔 P95 分别为 47.68 和 47.70 ms。[性能对照](docs/stage-42-stream-health.md#分析耗时与真机收帧)
+- 旧时钟让间隔集中在约 15.6 ms 的倍数附近，改用高分辨率计时后可区分更细的差异。[时钟分布](docs/stage-42-stream-health.md#真机时钟分辨率)
+- R3 人工遮挡未通过，三次均未检出近黑候选。自动曝光对照按事先标准：不能确认。[R3 实测](docs/stage-42-stream-health.md#r3-人工遮挡) · [曝光实验](docs/stage-42-stream-health.md#自动曝光对照实验)
+
+真机结果限于单台 Windows 笔记本内置摄像头和 DirectShow，应用层观测无法定位硬件或驱动根因。
+
 ## 批量图片优先复核排序
 
 给定一批 JPEG，工具按清晰度、暗像素比例和亮像素比例分别计算批内名次，取每张图最异常的一项排序，输出只占输入数 10% 的优先查看清单，由人工看原图决定是否重拍。它用于安排人工复核的先后顺序，不判定图片是否合格。
@@ -125,3 +162,4 @@ Linux 将解释器替换为 `.venv/bin/python`。
 ## 未来方向
 
 后续拟探索二维码读取失败后的原因分析与恢复建议。
+摄像头稳定性诊断拟探索将锁定曝光作为测试条件，以及用画面突然失去纹理检测遮挡。两项均尚未实现。
