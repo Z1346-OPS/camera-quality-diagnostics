@@ -1,11 +1,11 @@
 # camera-quality-diagnostics — 项目规则
 
-> 项目专属规则。跨项目通用约束见用户级全局规则 `~/.codex/AGENTS.md`。
-> 下面的路径与命令均已在本机实测；测试数量随用例变化，最近一次公开记录为 509 passed、4 skipped
-> （代码 `0904038`，Windows 11、Python 3.12.10，见 `docs/verification/stage1-readme-evidence-2026-11-19.md` 第 3 节；
-> 跳过原因是 Windows 符号链接权限不足 WinError 1314）。
-> CI（`a9647f5`，运行 #41：https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/runs/44857941368）
-> 在 Ubuntu 与 Windows 上均为 513 passed，符号链接用例在 GitHub runner 上可运行。
+> 项目专属规则。跨项目的通用约束不在本仓库中。
+> 下面的路径与命令均已在本机实测。最近一次本机测试记录为 569 passed、4 skipped
+> （2026-12-10，代码 `bd35c44`，Windows，Python 3.12.10）。4 项真实符号链接用例因 WinError 1314 权限不足跳过。
+> 提交 `bd35c44` 的 [CI 运行](https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/runs/48488866198)中，
+> Ubuntu 为 572 passed、1 skipped，Windows 为 572 passed、1 skipped。
+> 两个平台均因 PATH 中找不到 ffmpeg 而跳过视频交叉核对用例。
 
 ## 项目定位
 
@@ -13,7 +13,7 @@
 目前是练习与流程验证项目，**不是**已标定的工业相机诊断产品。
 
 **已实现**：摄像头采集；亮度/曝光比例/清晰度/对比度等指标；颜色通道均值；
-读帧失败事件记录；按批次保存 CSV/JSON；可选原始帧 PNG 留证与数值复核；
+读帧失败事件记录；逐帧采集稳定性记录与离线检测；按批次保存 CSV/JSON；可选原始帧 PNG 留证与数值复核；
 本地 JPEG/PNG 图片分析；QR 解码（整图 / 人工 ROI / `--try-downscale` 降采样搜索）；
 按清单批量评测（固定答案逐字节校验、失败样本留证、分组泄漏检查）。
 
@@ -38,6 +38,7 @@
 - QR 解码与降采样搜索：`src/analyze_label.py`、`src/label_analysis.py`
 - 批量评测与清单契约：`src/evaluate_labels.py`、`src/label_evaluation.py`
 - 图像质量分析：`src/analyze_image.py`
+- 逐帧采集稳定性记录与离线检测：`src/stream_health.py`、`src/stream_health_sources.py`、`src/stream_health_analysis.py`
 
 改动上述模块时，必须同时更新 `docs/` 与 `README.md`（见「修改流程」第 4 条）。
 
