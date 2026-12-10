@@ -1,11 +1,11 @@
 # camera-quality-diagnostics — 项目规则
 
-> 项目专属规则。跨项目通用约束见用户级全局规则 `~/.codex/AGENTS.md`。
-> 下面的路径与命令均已在本机实测；测试数量随用例变化，最近一次公开记录为 509 passed、4 skipped
-> （代码 `0904038`，Windows 11、Python 3.12.10，见 `docs/verification/stage1-readme-evidence-2026-11-19.md` 第 3 节；
-> 跳过原因是 Windows 符号链接权限不足 WinError 1314）。
-> CI（`a9647f5`，运行 #41：https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/runs/44857941368）
-> 在 Ubuntu 与 Windows 上均为 513 passed，符号链接用例在 GitHub runner 上可运行。
+> 项目专属规则。跨项目的通用约束不在本仓库中。
+> 下面的路径与命令均已在本机实测。最近一次本机测试记录为 569 passed、4 skipped
+> （2026-12-10，代码 `bd35c44`，Windows，Python 3.12.10）。4 项真实符号链接用例因 WinError 1314 权限不足跳过。
+> 提交 `bd35c44` 的 [CI 运行](https://github.com/Z1346-OPS/camera-quality-diagnostics/actions/runs/48488866198)中，
+> Ubuntu 为 572 passed、1 skipped，Windows 为 572 passed、1 skipped。
+> 两个平台均因 PATH 中找不到 ffmpeg 而跳过视频交叉核对用例。
 
 ## 项目定位
 

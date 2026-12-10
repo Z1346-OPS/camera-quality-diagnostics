@@ -356,8 +356,10 @@ def main(argv=None):
         if args.command == "analyze":
             report = analyze(args.directory)
             stats = report["statistics"]
+            fps = stats["received_fps"]
+            fps_text = "无" if fps is None else f"{fps:.3f} fps"
             print(f"事件={len(report['events'])} 尝试={stats['attempts']} "
-                  f"ok={stats['ok']} 收帧速率={stats['received_fps']} fps")
+                  f"ok={stats['ok']} 收帧速率={fps_text}")
             return int(bool(report["events"]))
         if args.command == "replay":
             session = record(args.directory, lambda: ReplaySource(args.scene),
