@@ -269,7 +269,16 @@ def record(directory, source_factory, description, *, duration=None, expected_fp
         raise ValueError("证据上限须非负，队列容量须为正")
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
+    use_source_clock = clock is None
+    if use_source_clock:
+        clock = time.perf_counter
+        info = time.get_clock_info("perf_counter")
+        clock_info = {"name": "perf_counter", "resolution_s": info.resolution,
+                      "implementation": info.implementation}
+    else:
+        clock_info = {"name": "injected"}
     session = {
+        "clock": clock_info,
         "rule_version": RULE_VERSION, "expected_fps": expected_fps, "attempts": 0,
         "analysis_enabled": analysis_enabled, "evidence_enabled": analysis_enabled and evidence_enabled,
         "evidence_rule_version": "evidence-v1", "evidence_thread_finished": None,
@@ -281,6 +290,12 @@ def record(directory, source_factory, description, *, duration=None, expected_fp
         with ExitStack() as cleanup, (directory / "frames.jsonl").open("xb") as stream:
             source = source_factory()
             cleanup.callback(source.release)
+            if use_source_clock:
+                source_clock = getattr(source, "clock", None)
+                if source_clock is not None:
+                    clock = source_clock
+                    session["clock"] = {"name": "replay_virtual" if description["kind"] == "replay"
+                                        else "injected"}
             if description["kind"] == "camera":
                 opened = source.is_opened()
                 session["source"].update(requested_backend=source.requested_backend,
@@ -290,8 +305,6 @@ def record(directory, source_factory, description, *, duration=None, expected_fp
             if not opened:
                 reason = "open_failed"
             else:
-                if clock is None:
-                    clock = getattr(source, "clock", time.monotonic)
                 evidence = None
                 if session["evidence_enabled"]:
                     evidence = _Evidence(directory, expected_fps, evidence_cap, evidence_queue_size)

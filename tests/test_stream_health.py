@@ -314,8 +314,9 @@ def test_camera_open_failed(tmp_path, monkeypatch):
 def test_camera_duration_and_session_fps(tmp_path, monkeypatch):
     capture = FakeCapture()
     monkeypatch.setattr(cv2, "VideoCapture", lambda *_: capture)
-    ticks = iter([10, 10, 10.5, 11])
-    monkeypatch.setattr(health.time, "monotonic", lambda: next(ticks))
+    # Origin and first loop check, read start/end, frame timestamp, analysis start/end, next check.
+    ticks = iter([10, 10, 10, 10.5, 10.5, 10.5, 10.5, 11])
+    monkeypatch.setattr(health.time, "perf_counter", lambda: next(ticks))
     directory = tmp_path / "camera"
     assert health.main(["record", "--camera", "3", "--duration", "1", "--expected-fps", "12",
                         str(directory)]) == 0
@@ -466,7 +467,7 @@ def test_read_failure_evidence_cap(tmp_path, cap):
 
 
 def test_slow_evidence_queue_drops_without_blocking(tmp_path, monkeypatch):
-    from threading import Event
+    from threading import Event, Thread
     from time import perf_counter
 
     exhausted = Event()
@@ -488,10 +489,15 @@ def test_slow_evidence_queue_drops_without_blocking(tmp_path, monkeypatch):
     # A one-second step between ok rows triggers stall and gap every time.
     source = Source([OK] * 12)
     ticks = iter(range(30))
+    directory = tmp_path / "slow"
+    thread = Thread(target=health.record, args=(directory, lambda: source, {"kind": "test"}),
+                    kwargs={"clock": lambda: next(ticks), "evidence_queue_size": 1}, daemon=True)
     start = perf_counter()
-    session = health.record(tmp_path / "slow", lambda: source, {"kind": "test"},
-                            clock=lambda: next(ticks), evidence_queue_size=1)
+    thread.start()
+    thread.join(timeout=10)
+    assert not thread.is_alive(), "主循环在证据入队时被阻塞"
     assert perf_counter() - start < 3
+    session = load_session(directory)
     assert 1 <= session["evidence_written"] <= 2
     assert session["evidence_written"] + session["evidence_dropped"] == 44
     assert session["evidence_errors"] == session["evidence_skipped_cap"] == 0
@@ -505,3 +511,36 @@ def test_evidence_write_failure_count(tmp_path, monkeypatch):
     session = health.record(directory, lambda: source, {"kind": "test"}, clock=lambda: 0)
     assert session["evidence_written"] == 0 and session["evidence_errors"] == 4
     assert session["evidence_thread_finished"] and session["stop_reason"] == "source_exhausted"
+
+
+def test_camera_perf_counter_timestamps_and_clock(tmp_path, monkeypatch):
+    now = 100.0
+
+    class TimedCapture(FakeCapture):
+        def retrieve(self):
+            nonlocal now
+            now += 0.5
+            return super().retrieve()
+
+    monkeypatch.setattr(cv2, "VideoCapture", lambda *_: TimedCapture())
+    monkeypatch.setattr(health.time, "perf_counter", lambda: now)
+    directory = tmp_path / "camera"
+    assert health.main(["record", "--camera", "0", "--duration", "1", str(directory)]) == 0
+    info = health.time.get_clock_info("perf_counter")
+    session = load_session(directory)
+    assert session["clock"] == {"name": "perf_counter", "resolution_s": info.resolution,
+                                "implementation": info.implementation}
+    assert session["stop_reason"] == "duration_reached"
+    assert [(r["t"], r["read_ms"]) for r in load_rows(directory)] == [(0.5, 500.0), (1.0, 500.0)]
+
+
+@pytest.mark.parametrize("injected", [False, True])
+def test_replay_and_injected_session_clock(tmp_path, injected):
+    source = health.ReplaySource("normal-moving")
+    source.slots = iter((0, 1))
+    directory = tmp_path / "replay"
+    health.record(directory, lambda: source, {"kind": "replay"}, clock=(lambda: 100.0) if injected else None)
+    session = load_session(directory)
+    assert session["clock"] == {"name": "injected" if injected else "replay_virtual"}
+    assert session["stop_reason"] == "source_exhausted"
+    assert [r["t"] for r in load_rows(directory)] == [0.0, 0.0 if injected else 1 / 30]
